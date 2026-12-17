@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Battery Status</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#32d412"/>
+      <stop offset=".25" stop-color="#0cad14"/>
+      <stop offset=".5" stop-color="#038218"/>
+      <stop offset=".75" stop-color="#02611b"/>
+      <stop offset="1" stop-color="#014919"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#c4ff92" stop-opacity=".32"/>
+      <stop offset=".15" stop-color="#ffffff" stop-opacity=".02"/>
+      <stop offset=".85" stop-color="#002814" stop-opacity="0"/>
+      <stop offset="1" stop-color="#002814" stop-opacity=".38"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="26" fill="url(#tile)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="24.5" stroke="url(#edge)" stroke-width="3" fill="none"/>
+  <g fill="#fff">
+    <path id="left" d="M116 83H43a19 19 0 0 0-19 19v60a19 19 0 0 0 19 19h55l4-13H44a8 8 0 0 1-8-8v-57a8 8 0 0 1 8-8h64Z"/>
+    <path id="right" d="M151 83h48a19 19 0 0 1 19 19v9h6a8 8 0 0 1 8 8v26a8 8 0 0 1-8 8h-6v9a19 19 0 0 1-19 19h-69l9-13h59a8 8 0 0 0 8-8v-57a8 8 0 0 0-8-8h-51Z"/>
+    <path id="bolt" d="M157 31 136 117H169L90 230 114 145H80Z" stroke="#fff" stroke-width="1" stroke-linejoin="round"/>
+  </g>
+</svg>

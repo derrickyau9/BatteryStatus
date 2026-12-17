@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Battery Status · 75%</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#22c222"/>
+      <stop offset=".33" stop-color="#079524"/>
+      <stop offset=".72" stop-color="#006820"/>
+      <stop offset="1" stop-color="#01491c"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#c4ff92" stop-opacity=".34"/>
+      <stop offset=".15" stop-color="#ffffff" stop-opacity=".02"/>
+      <stop offset=".85" stop-color="#002814" stop-opacity="0"/>
+      <stop offset="1" stop-color="#002814" stop-opacity=".36"/>
+    </linearGradient>
+    <linearGradient id="cell" x2="0" y2="1">
+      <stop stop-color="#d2ff9c"/>
+      <stop offset="1" stop-color="#82ff78"/>
+    </linearGradient>
+    <clipPath id="meter"><rect x="46" y="155" width="150" height="44" rx="6"/></clipPath>
+  </defs>
+  <rect width="256" height="256" rx="26" fill="url(#tile)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="24.5" stroke="url(#edge)" stroke-width="3" fill="none"/>
+  <g id="percent" fill="#fff" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="700">
+    <text id="number" x="101" y="111" font-size="113" letter-spacing="-4">75</text>
+    <text id="unit" x="195" y="110" font-size="64">%</text>
+  </g>
+  <g id="battery">
+    <rect x="24" y="133" width="194" height="88" rx="20" fill="white"/>
+    <rect x="211" y="157" width="22" height="40" rx="8" fill="white"/>
+    <rect x="36" y="145" width="170" height="64" rx="12" fill="#013e21"/>
+    <g clip-path="url(#meter)">
+      <!-- The active level spans 0 to 150, or 1.5 units per percent. -->
+      <rect id="level" x="46" y="155" width="112.5" height="44" fill="url(#cell)"/>
+    </g>
+    <path id="ac" d="M139 119 129 168H149L103 235 114 186H93Z" stroke="#025820" stroke-width="8" stroke-linejoin="round" fill="#fff" paint-order="stroke fill"/>
+  </g>
+</svg>
