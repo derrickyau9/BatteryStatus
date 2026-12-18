@@ -26,7 +26,7 @@ namespace DerrickBatteryDesk {
         DateTime calibratedUtc,lastWriteUtc;
         bool supported,dirty,nvmlUnavailable;
         readonly byte[] data=new byte[128];
-        double? residual;
+        double? residual,reference;
         double start=-1, previous, cpuEnergy, batteryEnergy;
 
         internal SystemEstimate() {
@@ -39,6 +39,8 @@ namespace DerrickBatteryDesk {
             } catch(Exception) { IsP16=false; }
             dirty=true;
         }
+        // Isolate synthetic samples from live adapter discovery and local storage.
+        internal SystemEstimate(double? initialReference) { reference=initialReference; }
         // SMBIOS type 1 is tied to the physical system, unlike Windows MachineGuid
         // which follows a migrated disk. A missing hardware ID disables persistence.
         static byte[] ReadMachineId() {
@@ -72,9 +74,7 @@ namespace DerrickBatteryDesk {
             string identity=BitConverter.ToString(uuid)+"|"+string.Join("|",ids).ToUpperInvariant();
             using(var hash=SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
         }
-        static bool Fresh(DateTime timestamp,DateTime now) {
-            return timestamp<=now && now-timestamp<=TimeSpan.FromDays(7);
-        }
+        static readonly TimeSpan FreshFor=TimeSpan.FromDays(7), RetainFor=TimeSpan.FromDays(30);
         internal static double? ParseCache(string record,string key,DateTime now,out DateTime timestamp) {
             timestamp=DateTime.MinValue;
             if(string.IsNullOrEmpty(key) || string.IsNullOrEmpty(record) || record.Length>160) return null;
@@ -82,20 +82,36 @@ namespace DerrickBatteryDesk {
             double value;
             if(fields.Length!=3 || fields[0]!=key ||
                !DateTime.TryParseExact(fields[1],"o",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out timestamp) ||
-               timestamp.Kind!=DateTimeKind.Utc || !Fresh(timestamp,now) ||
+               timestamp.Kind!=DateTimeKind.Utc || timestamp>now || now-timestamp>RetainFor ||
                !double.TryParse(fields[2],NumberStyles.Float,CultureInfo.InvariantCulture,out value) || !(value>=3 && value<=60)) return null;
             return value;
         }
+        // This optional, machine-bound reference has no calibration timestamp.
+        // Never blend a reference into a new measurement or save it as one.
+        internal static double? ParseReference(string record,string key) {
+            if(string.IsNullOrEmpty(key) || string.IsNullOrEmpty(record) || record.Length>160) return null;
+            string[] parts=record.Split('|');
+            double value;
+            if(parts.Length!=2 || parts[0]!=key ||
+               !double.TryParse(parts[1],NumberStyles.Float,CultureInfo.InvariantCulture,out value) ||
+               !(value>=3 && value<=60)) return null;
+            return value;
+        }
+        static string ReadSmallFile(string path) {
+            try {
+                var file=new FileInfo(path);
+                if(file.Exists && file.Length<=160) return File.ReadAllText(file.FullName);
+            } catch(Exception) { }
+            return null;
+        }
         static string CacheFile { get { return Path.Combine(LearningStorage.DefaultFolder,"power-baseline-v1.txt"); } }
         void RestoreCache() {
-            residual=null;
+            reference=residual=null;
             lastWriteUtc=DateTime.MinValue;
             if(cacheKey==null) return;
-            try {
-                var file=new FileInfo(CacheFile);
-                if(file.Exists && file.Length<=160)
-                    residual=ParseCache(File.ReadAllText(file.FullName),cacheKey,DateTime.UtcNow,out calibratedUtc);
-            } catch(Exception) { } // An unavailable cache must not prevent calibration.
+            string file=Path.Combine(LearningStorage.DefaultFolder,"power-reference-v1.txt");
+            reference=ParseReference(ReadSmallFile(file),cacheKey);
+            residual=ParseCache(ReadSmallFile(CacheFile),cacheKey,DateTime.UtcNow,out calibratedUtc);
         }
         void SaveCache() {
             if(cacheKey==null || (lastWriteUtc<=calibratedUtc && calibratedUtc-lastWriteUtc<TimeSpan.FromMinutes(15))) return;
@@ -168,7 +184,6 @@ namespace DerrickBatteryDesk {
         }
         internal bool IsP16 { get; private set; }
         internal bool Available { get { RefreshAdapters(); return supported; } }
-        internal bool NeedsCalibration { get { return Available && (!residual.HasValue || !Fresh(calibratedUtc,DateTime.UtcNow)); } }
         // CM_POWER_DATA reports the last known device state. D3 does not imply D3cold.
         internal static string DescribeState(int state,bool english=false) {
             switch(state) {
@@ -221,16 +236,25 @@ namespace DerrickBatteryDesk {
         }
         internal void Reset() { start=-1; }
         internal void Apply(PowerReading r,double now,bool noDiscreteLoad) {
-            r.EstimatedSystemWatts=null;
-            DateTime utc=DateTime.UtcNow;
-            if(residual.HasValue && !Fresh(calibratedUtc,utc)) residual=null;
+            Apply(r,now,noDiscreteLoad,DateTime.UtcNow);
+        }
+        internal void Apply(PowerReading r,double now,bool noDiscreteLoad,DateTime utc) {
+            r.EstimatedSystemWatts=r.ComponentWatts=r.SystemBaselineWatts=null;
+            r.ProvisionalSystemEstimate=false;
+            if(residual.HasValue && (utc<calibratedUtc || utc-calibratedUtc>RetainFor)) residual=null;
+            bool calibrated=residual.HasValue && utc-calibratedUtc<=FreshFor;
             double cpu=r.CpuPackageWatts.GetValueOrDefault();
             double gpu=noDiscreteLoad ? 0 : r.GpuWatts.GetValueOrDefault();
             if(!r.Valid || !(cpu>0 && cpu<500) || !(now>=0 && now<double.PositiveInfinity) ||
                (!noDiscreteLoad && !(r.Ac && gpu>0 && gpu<300))) { Reset(); return; }
             if(r.Ac) {
                 Reset();
-                r.EstimatedSystemWatts=cpu+residual+gpu;
+                r.ComponentWatts=cpu+gpu;
+                r.SystemBaselineWatts=residual??reference;
+                if(r.SystemBaselineWatts.HasValue) {
+                    r.ProvisionalSystemEstimate=!calibrated;
+                    r.EstimatedSystemWatts=r.ComponentWatts.Value+r.SystemBaselineWatts.Value;
+                }
                 return;
             }
             if(r.Kind!=PowerReadingKind.Sensor || !(r.Watts>0 && r.Watts<500)) { Reset(); return; }
@@ -242,7 +266,7 @@ namespace DerrickBatteryDesk {
             if(now-start<60) return;
             double measured=(batteryEnergy-cpuEnergy)/(now-start);
             if(measured>=3 && measured<=60) {
-                residual=residual.HasValue ? (residual.Value+measured)/2 : measured;
+                residual=calibrated ? (residual.Value+measured)/2 : measured;
                 calibratedUtc=utc;
                 SaveCache();
             }

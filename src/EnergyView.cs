@@ -402,15 +402,18 @@ namespace DerrickBatteryDesk {
             bool battery=history && settings.BatteryChart;
             chart.SystemHint=null;
             if(r.Ac && !r.SystemWatts.HasValue && !testSource) {
-                if(!systemEstimate.Available || !r.CpuPackageWatts.HasValue)
+                if(!r.ComponentWatts.HasValue)
                     chart.SystemHint=Ui.T("暂无完整的整机功率数据\n切换到「电池」查看充放电情况",
                         "System power data is incomplete.\nSelect Battery to check charge or discharge.");
-                else if(systemEstimate.NeedsCalibration)
+                else
                     chart.SystemHint=Ui.T("整机功率待校准\n拔电后保持亮屏，让独显休眠，连续采样至少 60 秒",
                         "System power needs calibration.\nUnplug with the screen on and dGPU asleep for 60+ seconds.");
             }
             chart.UpdateData(r,trip,lastReadTime,history,battery,SelectedMinutes);
             ShowChart(history,!r.Ac && trip.Active && trip.DurationHours>0);
+            bool partial=r.Ac && !r.EstimatedSystemWatts.HasValue && r.ComponentWatts.HasValue;
+            if(!battery && r.Ac && !r.EstimatedSystemWatts.HasValue)
+                coverage.Text=partial ? Ui.T("整机待校准","Calibration needed") : Ui.T("等待读数","Awaiting data");
             if(!history) chartTitle.Text=Ui.T("电量预测  ·  ","Forecast  ·  ")+trip.Target.ToString(trip.Target.Date==now.Date?"HH:mm":"MM-dd HH:mm");
             var info=BatteryInfo.Snapshot(r,!testSource);
             UpdateDesignCapacity(info.DesignWh);
@@ -437,7 +440,12 @@ namespace DerrickBatteryDesk {
             state.ForeColor=!r.Ac && pct<=settings.Reserve || r.AssistWatts.HasValue?Palette.Orange:muted;
             metric.Text=battery ? (r.IsEstimated?Ui.T("电池功率  ·  估算","Battery power  ·  Est."):Ui.T("电池功率","Battery power")) :
                 r.Ac?Ui.T("整机功率  ·  估算","System power  ·  Est."):r.IsEstimated?Ui.T("放电功率  ·  估算","Discharge  ·  Est."):Ui.T("整机放电功率","System discharge");
-            watts.Text=Units(battery?r.BatteryWatts:r.SystemWatts," W");
+            if(!battery && r.Ac) {
+                if(r.ProvisionalSystemEstimate) metric.Text=Ui.T("整机功率  ·  初步估算","System power  ·  Preliminary");
+                else if(partial) metric.Text=Ui.T("CPU + 显卡  ·  分项合计","CPU + GPU  ·  Subtotal");
+                else if(!r.SystemWatts.HasValue) metric.Text=Ui.T("整机功率  ·  等待读数","System power  ·  Waiting");
+            }
+            watts.Text=Units(battery?r.BatteryWatts:partial?r.ComponentWatts:r.SystemWatts," W");
             legendImage.Key=!history && miss?"Over":"Average";
             legend.Text=history ? (battery?Ui.T("＋放电  /  −充电","+ Discharge  /  − Charge"):r.Ac?Ui.T("整机估算","System estimate"):r.IsEstimated?Ui.T("放电估算","Est. discharge"):Ui.T("整机放电","System discharge")) : Ui.T("预计剩余  ","Forecast  ")+Units(trip.ForecastPercent,"%");
             refLabel.Text=history ? (battery?Ui.T("平均净功率  ","Net avg  "):Ui.T("平均  ","Average  "))+Units(chart.MeanWatts," W") : Ui.T("预留目标  ","Reserve  ")+Units(settings.Reserve,"%","0");
@@ -448,16 +456,26 @@ namespace DerrickBatteryDesk {
                 summary.Text=info.HoursToFull.HasValue?Ui.T("预计充满还需","Time to full"):Ui.T("电池状态","Battery status");
                 estimate.Text=info.HoursToFull.HasValue?Budget.Duration(info.HoursToFull):
                     r.RemainingWh>=r.FullWh && !r.AssistWatts.HasValue?Ui.T("已充满","Full"):r.DisplayChargeState;
-                source.Text=(battery?Ui.T("整机估算 ","System est. ")+Units(r.SystemWatts," W"):r.DisplayBatteryFlow)+"   ·   CPU "+Units(r.CpuPackageWatts," W")+"   ·   "+(r.GpuWatts.HasValue?Ui.T("独显 ","dGPU ")+Units(r.GpuWatts," W"):r.DisplayGpuState??Ui.T("独显 —","dGPU —"));
+                string totalLabel=r.ProvisionalSystemEstimate?Ui.T("整机初估 ","Prelim. system "):Ui.T("整机估算 ","System est. ");
+                string other=battery?totalLabel+Units(r.SystemWatts," W"):r.DisplayBatteryFlow;
+                source.Text=other+"   ·   CPU "+Units(r.CpuPackageWatts," W")+"   ·   "+(r.GpuWatts.HasValue?Ui.T("独显 ","dGPU ")+Units(r.GpuWatts," W"):r.DisplayGpuState??Ui.T("独显 —","dGPU —"));
                 var delta=(r.NetDropWh>=0?Ui.T("净减 ","Net loss "):Ui.T("净增 ","Net gain "))+Units(Math.Abs(r.NetDropWh)," Wh","0.00");
                 if(r.PeakAssistWatts>0 || r.RecentDrainWatts.HasValue) {
                     guidance.ForeColor=Palette.Orange;
                     guidance.Text=Ui.T("辅助供电峰值 ","Peak assist ")+(r.PeakAssistWatts>0?Units(r.PeakAssistWatts," W"):"—")+"  ·  "+delta+
                         (r.RecentDrainWatts.HasValue?Ui.T("\n近一分钟净放电约 ","\nNet discharge over the last minute ≈ ")+Units(r.RecentDrainWatts," W"):"");
+                } else if(!battery && r.ProvisionalSystemEstimate) {
+                    guidance.Text=Ui.F("屏幕等其他部件暂按 {0:0.0} W 估算，不含充电功率。\n拔电亮屏且独显休眠时，连续采样 60 秒后自动校准。",
+                        "Other components ≈ {0:0.0} W. Charging is excluded.\nCalibrates after 60 s unplugged with screen on and dGPU asleep.",r.SystemBaselineWatts);
+                } else if(!battery && partial) {
+                    guidance.Text=Ui.T("当前仅显示 CPU 和显卡合计，未计入屏幕等部件。\n拔电亮屏且独显休眠时，连续采样 60 秒后自动校准。",
+                        "Subtotal excludes the display and other components.\nCalibrates after 60 s unplugged with screen on and dGPU asleep.");
                 } else guidance.Text=Ui.F("若现在拔电，预留 {0:0}% 后可用 {1}。\n整机估算不含充电功率，拔电后使用实测放电数据。",
                     "If unplugged now, {1} remains above a {0:0}% reserve.\nSystem power excludes charging. On battery we use discharge data.",settings.Reserve,Units(available," Wh"));
                 comparison.Text=Ui.T("当前电量  ","Charge  ")+Units(r.RemainingWh," Wh")+"  /  "+Units(r.FullWh," Wh");
-                TrayText(capacity+"\n"+r.DisplayBatteryFlow+(r.EstimatedSystemWatts.HasValue?Ui.T(" · 约 "," · ~")+Units(r.EstimatedSystemWatts," W"):""));
+                string acTotal=r.EstimatedSystemWatts.HasValue?
+                    (r.ProvisionalSystemEstimate?Ui.T("整机初估 ","Prelim. "):Ui.T("整机约 ","System ~"))+Units(r.EstimatedSystemWatts," W")+" · ":"";
+                TrayText(capacity+"\n"+acTotal+r.DisplayBatteryFlow);
             } else {
                 summary.Text=Ui.F("预计可用  ·  预留 {0:0}%","Time left  ·  {0:0}% reserve",settings.Reserve);
                 estimate.Text=Budget.Duration(trip.HoursToReserve);

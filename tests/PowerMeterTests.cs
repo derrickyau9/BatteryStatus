@@ -67,16 +67,23 @@ static class PowerMeterTests {
             !SystemEstimate.ParseCache(record,SystemEstimate.CalibrationKey(second,displays),now,out stamp).HasValue &&
             !SystemEstimate.ParseCache(record,SystemEstimate.CalibrationKey(first,new[]{igpu}),now,out stamp).HasValue,
             "A saved baseline can only be restored on the same physical machine and PCI adapters");
-        check(!SystemEstimate.ParseCache(record,key,now.AddDays(8),out stamp).HasValue &&
+        check(!SystemEstimate.ParseCache(record,key,now.AddDays(31),out stamp).HasValue &&
             !SystemEstimate.ParseCache(record,key,now.AddMinutes(-1),out stamp).HasValue &&
             !SystemEstimate.ParseCache(record.Replace("12.5","NaN"),key,now,out stamp).HasValue &&
             !SystemEstimate.ParseCache(record.Replace("12.5","61"),key,now,out stamp).HasValue &&
             !SystemEstimate.ParseCache("partial",key,now,out stamp).HasValue,
             "Expired, future-dated, invalid, and incomplete calibrations are discarded");
-        var engine=new SystemEstimate();
+        check(Near(SystemEstimate.ParseReference(key+"|17.25",key),17.25,.001) &&
+            !SystemEstimate.ParseReference(key+"|17.25",SystemEstimate.CalibrationKey(second,displays)).HasValue &&
+            !SystemEstimate.ParseReference(key+"|0",key).HasValue &&
+            !SystemEstimate.ParseReference(key+"|NaN",key).HasValue &&
+            !SystemEstimate.ParseReference(record,key).HasValue,
+            "A provisional reference requires the same machine and cannot impersonate a measured cache");
+        var engine=new SystemEstimate(null);
         var r=new PowerReading {Valid=true,Ac=true,CpuPackageWatts=8,GpuWatts=22,EstimatedSystemWatts=100};
         engine.Apply(r,0,false);
-        check(!r.EstimatedSystemWatts.HasValue,"Missing calibration clears a stale total even with valid CPU and GPU power");
+        check(!r.EstimatedSystemWatts.HasValue && Near(r.ComponentWatts,30,.001) && !r.SystemWatts.HasValue,
+            "A cold start without a reference exposes the component sum separately from system power");
         r.Ac=false; r.GpuWatts=null; r.Kind=PowerReadingKind.Sensor; r.Watts=20;
         for(int i=0;i<=60;i++) engine.Apply(r,i,i!=30);
         r.Ac=true;
@@ -95,6 +102,37 @@ static class PowerMeterTests {
         r.GpuWatts=double.NaN;
         engine.Apply(r,186,false);
         check(!r.EstimatedSystemWatts.HasValue,"Invalid active GPU readings never become whole-system estimates");
+
+        var local=new SystemEstimate(17.25);
+        var h=new PowerHistory();
+        r=new PowerReading {Ac=true, Valid=true, FullWh=80, RemainingWh=50, ChargeWatts=34, CpuPackageWatts=10, GpuWatts=15};
+        local.Apply(r,0,false,now); h.Add(r,0);
+        check(Near(r.SystemWatts,42.25,.001) && r.ProvisionalSystemEstimate && Near(r.BatteryWatts,-34,.001),
+            "Plugged-in reference supplies a provisional total independent of charging");
+        r.GpuWatts=19;
+        local.Apply(r,1,false,now); h.Add(r,1);
+        check(Near(r.SystemWatts,46.25,.001) && Near(h.Mean(false,480),44.25,.001) && Near(h.Mean(true,480),-34,.001),
+            "Live dGPU changes reach the eight-hour system graph without changing battery flow");
+        local.Apply(r,2,true,now);
+        check(Near(r.SystemWatts,27.25,.001),"A sleeping dGPU adds no stale power");
+        r.GpuWatts=null;
+        local.Apply(r,3,false,now);
+        check(!r.SystemWatts.HasValue && !r.ProvisionalSystemEstimate && !r.ComponentWatts.HasValue,
+            "A missing active GPU reading suppresses both the subtotal and provisional estimate");
+        r.Ac=false; r.Kind=PowerReadingKind.Sensor; r.Watts=22;
+        for(int i=4;i<=64;i++) local.Apply(r,i,true,now);
+        check(Near(r.SystemWatts,22,.001) && !r.EstimatedSystemWatts.HasValue,"Direct discharge always wins on battery");
+        r.Ac=true; r.CpuPackageWatts=14;
+        local.Apply(r,65,true,now.AddDays(7));
+        check(Near(r.SystemWatts,26,.001) && !r.ProvisionalSystemEstimate,
+            "A full discharge calibration replaces the reference instead of averaging with it");
+        local.Apply(r,66,true,now.AddDays(8));
+        check(Near(r.SystemWatts,26,.001) && r.ProvisionalSystemEstimate,"A week-old baseline is visibly preliminary");
+        local.Apply(r,67,true,now.AddDays(31));
+        check(Near(r.SystemWatts,31.25,.001) && r.ProvisionalSystemEstimate,"Expired measurements fall back to a matching local reference");
+        r.CpuPackageWatts=null;
+        local.Apply(r,68,true,now.AddDays(31));
+        check(!r.SystemWatts.HasValue && !r.ComponentWatts.HasValue,"A reference never substitutes for a missing CPU reading");
     }
     public static void Run(Action<bool,string> check) {
         ChargingGaps(check);

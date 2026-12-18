@@ -62,6 +62,8 @@ namespace DerrickBatteryDesk {
     public enum PowerReadingKind { NoData, ExternalPower, Sampling, Sensor, CapacityEstimate, StaleCapacity }
     public sealed class PowerReading {
         public double? Watts, CpuPackageWatts, ChargeWatts, GpuWatts, EstimatedSystemWatts;
+        public double? SystemBaselineWatts, ComponentWatts;
+        public bool ProvisionalSystemEstimate;
         public double? AssistWatts, RecentDrainWatts;
         public double PeakAssistWatts, NetDropWh;
         public string BatteryFlow, GpuState;

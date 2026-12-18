@@ -19,6 +19,7 @@ namespace DerrickBatteryDesk {
         double Now { get { return timeReader == null ? clock.Elapsed.TotalSeconds : timeReader(); } }
         double lastHostCheck = -1000;
         double lastReadTime = -1000, lastStatusWrite = -1000;
+        bool firstAcEstimateSaved;
         BatteryState lastRaw;
         string lastAuxiliaryError;
         readonly bool testSource, snapshotOnly;
@@ -252,7 +253,12 @@ namespace DerrickBatteryDesk {
             try { action(); } catch(Exception ex) { lastAuxiliaryError = ex.GetType().Name + ": " + ex.Message; Program.Trace(lastAuxiliaryError); }
         }
         void WriteStatus() {
-            if(testSource || snapshotOnly || Now-lastStatusWrite<59.5) return;
+            if(testSource || snapshotOnly) return;
+            // The first CPU sample only primes the counter. Publish the first
+            // usable AC result promptly, then retain the normal minute cadence.
+            bool ready=reading!=null && reading.Ac && reading.EstimatedSystemWatts.HasValue;
+            if(Now-lastStatusWrite<59.5 && (!ready || firstAcEstimateSaved)) return;
+            if(ready) firstAcEstimateSaved=true;
             lastStatusWrite=Now;
             try { Diagnostics.SaveStatus(lastRaw,reading,sampleCount,displayOff,suspended,lastAuxiliaryError,trip,self.Latest); } catch { }
         }

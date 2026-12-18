@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Derrick Yao")]
 [assembly: AssemblyProduct("Battery Status")]
 [assembly: AssemblyCopyright("Copyright © 2026 Derrick Yao")]
-[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.3.1.0")]
 namespace DerrickBatteryDesk {
     static class Program {
         internal static bool Tracing;

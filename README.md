@@ -43,12 +43,14 @@ Keep `DerrickOrbit.dll` beside the executable. Run with `--panel` to open the co
 | --- | --- |
 | On battery | Battery-device readings take priority. When Windows supplies only capacity, the app waits for a sustained change and labels the resulting average as an estimate. |
 | Battery power on AC | Positive values indicate discharge, negative values indicate charging. Conflicting indications or an unknown rate leave a gap. |
-| System power on AC | CPU package power plus a locally learned baseline and, when active, supported discrete GPU power. This estimate excludes battery charging and adapter losses. Screen brightness and peripherals can change the baseline. |
+| System power on AC | CPU package power plus the active discrete GPU and a baseline for other components. The estimate excludes battery charging and adapter losses. Screen brightness and peripherals can change the baseline. |
 | App overhead | CPU time and working set come from Windows. Estimated CPU watts use the app's share of busy CPU time and the available core power counter. GPU and display consumption are excluded. |
 
 To calibrate the AC estimate, unplug and keep the screen on for **at least 60 continuous seconds** with the discrete GPU asleep. The app needs valid battery discharge readings and a CPU package power counter. It supports a single Intel integrated adapter on the root bus and configurations with a single NVIDIA GPU when the required readings are available. An unsupported or ambiguous configuration leaves the estimate blank. D3 is the low-power state reported by Windows. It cannot establish that power has been completely removed.
 
-Calibration is stored locally for up to seven days. A hash of the machine and display adapters prevents reuse on a different configuration. Battery sampling pauses when the screen turns off or the system sleeps. The app avoids NVIDIA power queries while unplugged.
+The app uses the latest local calibration for seven days. Older measurements can provide a **preliminary** estimate for up to 30 days after calibration. If no usable measurement exists, a matching local reference can supply a preliminary estimate. The next successful calibration replaces it. Without either, only the CPU and GPU subtotal is shown, and the system chart waits for a valid total.
+
+Baselines are bound to a hash of the machine and display adapters. Battery sampling pauses when the screen turns off or the system sleeps. The app avoids NVIDIA power queries while unplugged.
 
 ## Local data and optional components
 
@@ -76,7 +78,8 @@ Battery Status 是一款 Windows 桌面电池监测工具。设置目标时长�
 - 在 Windows x64 上安装 PowerShell 7、.NET Framework 4.8、带 C++ 桌面开发组件的 Visual Studio Build Tools 和包含 `fxc.exe` 的 Windows SDK。按上面的命令编译并启动。按需运行 `.\install.ps1` 创建桌面快捷方式并启用当前用户登录启动。
 - 每次展开「硬件规格」都会重新读取本机配置。电池设计容量、满充容量、电压、循环次数和健康度取决于设备上报情况。读不到的数据以短横线显示。
 - 拔电时优先显示电池放电功率。接电时，电池功率为负表示充电，为正表示放电。整机功率是估算值，不包含充电功率和适配器损耗。
-- 首次校准需要拔电、保持亮屏并让独显进入低功耗状态，连续获得至少 60 秒有效的电池放电与 CPU 封装功率读数。校准结果按本机和显卡组合保存，有效期七天。传感器或显卡组合不受支持时，整机估算留空。
+- 拔电并保持亮屏，独显进入低功耗状态后，连续获得至少 60 秒有效的电池放电与 CPU 封装功率读数即可自动校准。校准结果与本机和显卡组合绑定。超过七天的校准结果仅用于「初步估算」，超过 30 天后停止使用。
+- 没有可用校准时，应用会尝试使用与本机匹配的本地参考值做初步估算。校准成功后会替换参考值。两者都没有时，界面单独显示 CPU 和显卡的合计功率，整机曲线留空。
 - 应用按 CPU 活动排序。关闭程序前请保存工作。硬件读数、设置和学习数据只保存在本地。可在「设置」切换语言、预留比例、桌面效果和登录启动。
 
 ## License
