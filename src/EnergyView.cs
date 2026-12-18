@@ -53,8 +53,12 @@ namespace DerrickBatteryDesk {
 
     internal sealed class StatusButton : Button {
         internal string Symbol;
-        bool selected,hover;
-        public bool Selected { get { return selected; } set { if(value!=selected) {selected=value;Invalidate();} } }
+        internal MotionClock Motion { get; set; }
+        internal double SelectionProgress { get; private set; }
+        internal double HoverProgress { get; private set; }
+        internal double PressProgress { get; private set; }
+        bool selected,hover,mouseDown,keyDown;
+        public bool Selected { get { return selected; } set { if(value!=selected) {selected=value;Animate();} } }
         public StatusButton(string text,string icon) {
             Text=text; Symbol=icon; DoubleBuffered=true; Cursor=Cursors.Hand;
             FlatStyle=FlatStyle.Flat; FlatAppearance.BorderSize=0;
@@ -64,49 +68,165 @@ namespace DerrickBatteryDesk {
             // translucent fills need a fresh parent background on every WM_PAINT.
             SetStyle(ControlStyles.Opaque,false);
         }
-        protected override void OnMouseEnter(EventArgs e) { hover=true; base.OnMouseEnter(e); Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { hover=false; base.OnMouseLeave(e); Invalidate(); }
+        // A single track per button. When input reverses, continue from the
+        // painted appearance instead of jumping back to a previous endpoint.
+        void Animate() {
+            double s=selected?1:0, h=hover?1:0, p=keyDown || (mouseDown && hover)?1:0;
+            if(Motion==null || !Motion.Enabled || !IsHandleCreated || !Visible || !Enabled) {
+                if(Motion!=null) Motion.Cancel(this);
+                SelectionProgress=s; HoverProgress=h; PressProgress=p;
+                Invalidate();
+                return;
+            }
+            double a=SelectionProgress, b=HoverProgress, c=PressProgress;
+            if(a==s && b==h && c==p) { Motion.Cancel(this); return; }
+            Motion.Start(this,p>c?80:a!=s?175:125,delegate(double t) {
+                SelectionProgress=a+(s-a)*t;
+                HoverProgress=b+(h-b)*t;
+                PressProgress=c+(p-c)*t;
+                Invalidate();
+            });
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover=true; Animate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover=false; Animate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) {
+            if(e.Button==MouseButtons.Left) { mouseDown=hover=true; Animate(); }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e) {
+            if(e.Button==MouseButtons.Left && mouseDown) { mouseDown=false; Animate(); }
+            base.OnMouseUp(e);
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e) {
+            if(!Capture && mouseDown) { mouseDown=false; Animate(); }
+            base.OnMouseCaptureChanged(e);
+        }
+        protected override void OnKeyDown(KeyEventArgs e) {
+            if(e.KeyCode==Keys.Space && !keyDown) { keyDown=true; Animate(); }
+            base.OnKeyDown(e);
+        }
+        protected override void OnKeyUp(KeyEventArgs e) {
+            if(e.KeyCode==Keys.Space && keyDown) { keyDown=false; Animate(); }
+            base.OnKeyUp(e);
+        }
+        protected override void OnLostFocus(EventArgs e) {
+            if(keyDown) { keyDown=false; Animate(); }
+            base.OnLostFocus(e);
+        }
+        protected override void OnClick(EventArgs e) {
+            // Enter and short clicks may have no painted press frame.
+            if(Motion!=null && Motion.Enabled && PressProgress<.55) { PressProgress=.55; Animate(); }
+            base.OnClick(e);
+        }
+        void ResetInput() {
+            mouseDown=keyDown=hover=false;
+            if(Motion!=null) Motion.Cancel(this);
+            SelectionProgress=selected?1:0;
+            PressProgress=HoverProgress=0;
+        }
+        protected override void OnEnabledChanged(EventArgs e) {
+            if(!Enabled) ResetInput();
+            base.OnEnabledChanged(e);
+        }
+        protected override void OnVisibleChanged(EventArgs e) {
+            if(!Visible) ResetInput();
+            base.OnVisibleChanged(e);
+        }
+        protected override void Dispose(bool disposing) {
+            if(disposing && Motion!=null) Motion.Cancel(this);
+            base.Dispose(disposing);
+        }
+        Color BackgroundTint() {
+            if(!Enabled) return Color.FromArgb(72,20,20,20);
+            // Blend in premultiplied alpha so the glass stays visible throughout.
+            double s=SelectionProgress,h=HoverProgress;
+            double dark=98*(1-s)*(1-h), light=54*s+38*h*(1-s)+10*h*s+18*PressProgress;
+            int rgb=(int)Math.Round((12*dark+255*light)/(dark+light));
+            return Color.FromArgb((int)Math.Round(dark+light),rgb,rgb,rgb);
+        }
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;float k=g.DpiX/96f;
             bool icon=Symbol!=null;
             int d=icon?(int)(21*k):0;
-            Color bg=Enabled ? selected ? Color.FromArgb(54,255,255,255) : hover ? Color.FromArgb(38,255,255,255) : Color.FromArgb(98,12,12,12) : Color.FromArgb(72,20,20,20);
-            int arc=Math.Max(6,(int)(13*k));
+            Color bg=BackgroundTint();
+            float inset=(float)(1.5*k*PressProgress), right=Width-inset-1,bottom=Height-inset-1;
+            float arc=Math.Min(Math.Max(6,13*k),Math.Min(right-inset,bottom-inset));
+            if(arc<=0) return;
             g.SmoothingMode=SmoothingMode.AntiAlias;
             using(var path=new GraphicsPath())
             using(var brush=new SolidBrush(bg)) {
-                path.AddArc(0,0,arc,arc,180,90);path.AddArc(Width-arc-1,0,arc,arc,270,90);
-                path.AddArc(Width-arc-1,Height-arc-1,arc,arc,0,90);path.AddArc(0,Height-arc-1,arc,arc,90,90);
+                path.AddArc(inset,inset,arc,arc,180,90);path.AddArc(right-arc,inset,arc,arc,270,90);
+                path.AddArc(right-arc,bottom-arc,arc,arc,0,90);path.AddArc(inset,bottom-arc,arc,arc,90,90);
                 path.CloseFigure(); g.FillPath(brush,path);
             }
+            if(Enabled && SelectionProgress>0) {
+                float span=(float)(Math.Min(Width*.15,12*k)*SelectionProgress);
+                float middle=(Width-1)*.5f,y=bottom-(icon?3.6f:2f)*k;
+                using(var pen=new Pen(Color.FromArgb((int)(255*SelectionProgress),Palette.Green),(icon?2f:1.6f)*k)) {
+                    pen.StartCap=pen.EndCap=LineCap.Round;
+                    g.DrawLine(pen,middle-span,y,middle+span,y);
+                }
+            }
             var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis;
-            int left=0;
+            int left=0,dy=(int)Math.Round(k*PressProgress);
             if(icon) {
                 int tw=TextRenderer.MeasureText(g,Text,Font,new Size(Width,Height),TextFormatFlags.NoPadding).Width;
                 int x=(Width-tw-d-(int)(6*k))/2;
-                Palette.Paint(g,Symbol,new Rectangle(Math.Max(0,x),(Height-d)/2,d,d));
+                Palette.Paint(g,Symbol,new Rectangle(Math.Max(0,x),(Height-d)/2+dy,d,d));
                 left=d+(int)(6*k);
             }
-            TextRenderer.DrawText(g,Text,Font,new Rectangle(left,0,Width-left,Height),
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(left,dy,Width-left,Height),
                 !Enabled ? Color.Gray : selected || hover ? Color.White : ForeColor,flags);
             if(Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-3,-3),ForeColor,bg);
         }
     }
 
     internal sealed class LevelBar : Control {
-        int value=-1, reserve;
-        internal LevelBar() {DoubleBuffered=true;TabStop=false; SetStyle(ControlStyles.SupportsTransparentBackColor,true); BackColor=Color.Transparent;}
+        double value=-1,reserve;
+        internal MotionClock Motion { get; set; }
+        internal double DisplayLevel { get; private set; }
+        internal double DisplayReserve { get; private set; }
+        internal LevelBar() {
+            DoubleBuffered=true; TabStop=false; DisplayLevel=-1;
+            SetStyle(ControlStyles.SupportsTransparentBackColor,true); BackColor=Color.Transparent;
+        }
         internal void SetReading(PowerReading r,double floor) {
-            int v=r!=null && r.Valid ? (int)Math.Round(1000*r.RemainingWh/r.FullWh) : -1;
-            if(v!=value || reserve!=(int)floor){ value=v;reserve=(int)floor;Invalidate(); }
+            double v=BatteryLogo.Percent(r)<0 ? -1 : Math.Round(r.RemainingWh/r.FullWh,3);
+            double marker=floor>0 ? Math.Min(floor/100,1) : 0;
+            if(v==value && marker==reserve) return;
+            value=v; reserve=marker;
+            double from=Math.Max(0,DisplayLevel), line=DisplayReserve;
+            // One-pixel changes need just a single paint, and lost readings
+            // must clear immediately even when the bar is moving.
+            double pixels=Width*Math.Max(Math.Abs(value-from),Math.Abs(reserve-line));
+            if(v<0 || pixels<2 || Motion==null || !Motion.Enabled || !IsHandleCreated || !Visible) {
+                if(Motion!=null) Motion.Cancel(this);
+                DisplayLevel=value; DisplayReserve=reserve;
+                Invalidate();
+                return;
+            }
+            Motion.Start(this,230,delegate(double t) {
+                DisplayLevel=t==1?v:from+(v-from)*t;
+                DisplayReserve=t==1?marker:line+(marker-line)*t;
+                Invalidate();
+            });
+        }
+        protected override void OnVisibleChanged(EventArgs e) {
+            if(!Visible && Motion!=null) Motion.Finish(this);
+            base.OnVisibleChanged(e);
+        }
+        protected override void Dispose(bool disposing) {
+            if(disposing && Motion!=null) Motion.Cancel(this);
+            base.Dispose(disposing);
         }
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;
             int bar=Height*2/3,y=(Height-bar)/2;
             using(var rail=new SolidBrush(Color.FromArgb(64,64,64))) g.FillRectangle(rail,0,y,Width,bar);
-            if(value<0) return;
-            using(var fill=new SolidBrush(value<=reserve*10?Palette.Orange:Palette.Green)) g.FillRectangle(fill,0,y,Width*value/1000,bar);
-            if(reserve>0) g.FillRectangle(Brushes.White,(int)(Width*reserve*.01),0,Math.Max(2,Height/9),Height);
+            if(DisplayLevel<0) return;
+            using(var fill=new SolidBrush(value<=reserve?Palette.Orange:Palette.Green))
+                g.FillRectangle(fill,0,y,(int)Math.Round(Width*DisplayLevel),bar);
+            if(DisplayReserve>0) g.FillRectangle(Brushes.White,(int)(Width*DisplayReserve),0,Math.Max(2,Height/9),Height);
         }
     }
 
@@ -163,19 +283,26 @@ namespace DerrickBatteryDesk {
             return At(parent,l,x,y,w,h);
         }
         StatusButton ActionButton(Control parent,string label,int x,int y,int w,int h,Action action,string symbol=null) {
-            var b=At(parent,new StatusButton(label,symbol),x,y,w,h);
+            var b=At(parent,new StatusButton(label,symbol) {Motion=motion},x,y,w,h);
             b.Click+=delegate {action();};return b;
         }
         void Divider(Control page,int y) {At(page,new Panel {BackColor=Color.FromArgb(54,54,54)},0,y,Inner,1);}
         void SwitchSection(int index) {
+            var old=currentPage;
+            if(old!=index) {
+                motion.Finish(pageTransition);
+                motion.Finish(chart);
+            }
             currentPage=index;
             for(int i=0;i<pages.Length;i++){pages[i].Visible=i==index;tabs[i].Selected=i==index;}
             if(!initializing && reading!=null) RenderReading();
             if(index==2 && !initializing && activities.Count==0) RefreshApps();
+            AnimatePage(old,index);
         }
         void BuildUi() {
             AutoScroll=true;
             var root=At(this,surface,0,0,504,CollapsedUnits);
+            logo.Motion=motion;
             At(root,logo,24,20,36,36);
             Caption(root,"Battery Status",72,17,190,40,15,ForeColor,true).Name="DeskTitle";
             state=Caption(root,"正在读取电池",263,19,217,35,9.6f,muted,false,true);
@@ -184,7 +311,7 @@ namespace DerrickBatteryDesk {
                 int index=i;
                 tabs[i]=ActionButton(root,titles[i],24+i*115,75,111,42,delegate {SwitchSection(index);},icons[i]);
                 tabs[i].Name="Section"+i;
-                pages[i]=At(root,new Panel { BackColor=Color.Transparent },24,135,Inner,511);
+                pages[i]=At(root,new Panel { BackColor=Color.Transparent, Name="Page"+index },24,135,Inner,511);
             }
             Overview(pages[0]); BatteryPage(pages[1]); AppsPage(pages[2]); OptionsPage(pages[3]);
             AddHardwareSummary(root);
@@ -196,12 +323,14 @@ namespace DerrickBatteryDesk {
         }
         int SelectedMinutes { get { return settings.BatteryChart ? settings.BatteryMinutes : settings.SystemMinutes; } }
         void SelectPower(bool battery,int minutes) {
+            bool changed=settings.BatteryChart!=battery || SelectedMinutes!=minutes;
             settings.BatteryChart=battery;
             if(battery) settings.BatteryMinutes=minutes;
             else settings.SystemMinutes=minutes;
             showingHistory=true;
             SaveSettings();
             RenderReading();
+            if(changed) RevealChart();
         }
         static string TimeLabel(int minutes) {
             return minutes>=60 ? minutes/60+Ui.T(" 小时"," h") : minutes+Ui.T(" 分钟"," min");
@@ -242,7 +371,7 @@ namespace DerrickBatteryDesk {
             source=Caption(p,"正在读取电池",0,83,Inner,24,8.8f,muted);
             Divider(p,119);
             chartTitle=Caption(p,"电量预测",0,130,304,33,11,ForeColor,true);
-            chartSwitch=ActionButton(p,"功率趋势",330,127,126,32,delegate{ showingHistory=!showingHistory;RenderReading(); });
+            chartSwitch=ActionButton(p,"功率趋势",330,127,126,32,delegate{ showingHistory=!showingHistory;RenderReading();RevealChart(); });
             chartSwitch.Name="ChartSwitch";
             systemChannel=ActionButton(p,"整机功率",0,127,109,32,delegate {SelectPower(false,settings.SystemMinutes);});
             batteryChannel=ActionButton(p,"电池功率",114,127,109,32,delegate {SelectPower(true,settings.BatteryMinutes);});
@@ -281,7 +410,7 @@ namespace DerrickBatteryDesk {
                 pack.Click+=delegate {OpenPackWindow();};
             }
             else pack.Dispose();
-            chargeLevel=At(p,new LevelBar(),0,190,Inner,12);
+            chargeLevel=At(p,new LevelBar {Motion=motion,Name="ChargeBar"},0,190,Inner,12);
             Caption(p,systemEstimate.IsP16 ? "白线为预留电量  ·  拖动旋转  ·  滚轮缩放  ·  单击放大  ·  右键复位" :
                 "白线标记预留电量  ·  填充表示整包电量",0,205,Inner,24,8.5f,muted);
             Divider(p,237);
@@ -346,7 +475,14 @@ namespace DerrickBatteryDesk {
             goalTitle=Caption(p,"",0,141,Inner,27,10,Palette.Green,true);
             goalValue=Caption(p,"",0,169,Inner,45,9,muted);
             Divider(p,226);
-            Caption(p,"桌面与预测",0,239,220,34,12,ForeColor,true);
+            Caption(p,"桌面与预测",0,239,166,34,10,ForeColor,true);
+            var effects=Option(p,"界面动画",settings.Animations,173,240,121);
+            effects.Name="MotionToggle";
+            effects.CheckedChanged+=delegate {
+                settings.Animations=effects.Checked;
+                SyncMotion();
+                SaveSettings();
+            };
             var glass=Option(p,"壁纸毛玻璃",settings.Frosted,298,240,158);
             glass.Name="FrostToggle";
             glass.CheckedChanged+=delegate { settings.Frosted=glass.Checked; SaveSettings(); UpdateGlass(); };
@@ -380,7 +516,7 @@ namespace DerrickBatteryDesk {
             facts[6].Text=r.Ac ? r.DisplayBatteryFlow : (r.IsEstimated?Ui.T("估算 ","Est. "):Ui.T("放电 ","Discharge "))+Units(r.Watts," W");
             facts[7].Text=r.DisplayGpuState??"—";
         }
-        void ResetEnergy() { trip.Reset(); chart.Reset(); }
+        void ResetEnergy() { motion.Finish(chart); trip.Reset(); chart.Reset(); }
         void ClearView(string message) {
             UpdateDesignCapacity(null);
             RunAuxiliary(delegate { logo.UpdateLevel(null,tray); });

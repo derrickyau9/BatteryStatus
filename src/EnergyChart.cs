@@ -17,6 +17,7 @@ namespace DerrickBatteryDesk {
         internal bool Battery { get; private set; }
         internal int Minutes { get; private set; }
         internal string SystemHint { get; set; }
+        internal double Reveal=1;
         EnergyTrip trip;
         bool powerMode=true, ac, expired, active, interrupted;
         double lastPaint=-1, reserve;
@@ -156,6 +157,12 @@ namespace DerrickBatteryDesk {
                     g.DrawString(label,font,text,x,box.Bottom+16*scale,align);
                 }
                 g.SmoothingMode=SmoothingMode.AntiAlias;
+                // A range change reveals the new trace without interpolating
+                // measurements. Never animate routine background samples.
+                if(Reveal<1) {
+                    float edge=box.Left+(float)Reveal*(box.Width+6*scale);
+                    g.SetClip(new RectangleF(0,0,edge,Height),CombineMode.Intersect);
+                }
                 PointF current=vertices[count-1];
                 if(powerMode) {
                     float zero=Y(box,-bottom,ceiling-bottom);

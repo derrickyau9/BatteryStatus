@@ -21,6 +21,7 @@ In this simulated example, the laptop is drawing **12 W**. To last eight hours w
 - **Hardware specs** refreshes in the background each time you expand the section. It reads the current computer model, processor, installed memory and configured speed, present graphics and compute devices, and fixed internal disks. Battery details reuse the latest matching device sample. Missing values appear as a dash.
 - A rotatable [ThinkPad P16 Gen 3 cutaway](design/p16/README.md) on matching hardware. Other models show a battery gauge. The 3D renderer starts on interaction.
 - Simplified Chinese and English. Switch languages in **设置 → English** or **Settings → 简体中文**.
+- Short animations for navigation, chart changes, charge levels and the hardware summary. Turn them off in **Settings → Animations**. The app follows the Windows animation preference and stops its animation timer between interactions.
 
 ## Build and run
 
@@ -77,6 +78,7 @@ Battery Status 是一款 Windows 桌面电池监测工具。设置目标时长�
 
 - 在 Windows x64 上安装 PowerShell 7、.NET Framework 4.8、带 C++ 桌面开发组件的 Visual Studio Build Tools 和包含 `fxc.exe` 的 Windows SDK。按上面的命令编译并启动。按需运行 `.\install.ps1` 创建桌面快捷方式并启用当前用户登录启动。
 - 每次展开「硬件规格」都会重新读取本机配置。电池设计容量、满充容量、电压、循环次数和健康度取决于设备上报情况。读不到的数据以短横线显示。
+- 在「设置 → 界面动画」中可关闭切页、图表、电量条和硬件规格的过渡效果。动画遵循 Windows 的动画偏好，结束后会停止计时器。实时功率数字直接使用最新读数。
 - 拔电时优先显示电池放电功率。接电时，电池功率为负表示充电，为正表示放电。整机功率是估算值，不包含充电功率和适配器损耗。
 - 拔电并保持亮屏，独显进入低功耗状态后，连续获得至少 60 秒有效的电池放电与 CPU 封装功率读数即可自动校准。校准结果与本机和显卡组合绑定。超过七天的校准结果仅用于「初步估算」，超过 30 天后停止使用。
 - 没有可用校准时，应用会尝试使用与本机匹配的本地参考值做初步估算。校准成功后会替换参考值。两者都没有时，界面单独显示 CPU 和显卡的合计功率，整机曲线留空。

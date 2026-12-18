@@ -27,6 +27,7 @@
     <Compile Include="src\Orbit.cs" />
     <Compile Include="src\Ui.cs" /><Compile Include="src\SelfUsage.cs" />
     <Compile Include="src\Language.cs" />
+    <Compile Include="src\Motion.cs" />
     <Compile Include="src\HardwareSnapshot.cs" /><Compile Include="src\HardwareSummary.cs" />
     <EmbeddedResource Include="assets\p16\Orbit.bin.gz"><LogicalName>P16.Orbit.gz</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="assets\BatteryStatus.ico"><LogicalName>BatteryStatus.ico</LogicalName></EmbeddedResource>

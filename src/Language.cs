@@ -36,6 +36,7 @@ namespace DerrickBatteryDesk {
             {"达到预留时提醒","Reserve alert"},
             {"桌面与预测","Desktop & forecast"},
             {"壁纸毛玻璃","Wallpaper blur"},
+            {"界面动画","Animations"},
             {"嵌入桌面","On desktop"},
             {"登录时启动","Start at sign-in"},
             {"本地模型学习","Learn locally"},
@@ -54,6 +55,7 @@ namespace DerrickBatteryDesk {
         };
         void Describe(Func<string> text) { description=text; experiment.Text=description(); }
         void ToggleLanguage() {
+            motion.FinishAll();
             settings.English=!settings.English;
             ApplyLanguage();
             SaveSettings();

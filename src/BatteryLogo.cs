@@ -14,6 +14,8 @@ namespace DerrickBatteryDesk {
         Bitmap header;
         Icon small;
         int index=-1;
+        internal MotionClock Motion { get; set; }
+        internal double Inset { get; private set; }
         internal int Frame { get { return index; } }
         internal Icon Small { get { return small; } }
 
@@ -73,14 +75,24 @@ namespace DerrickBatteryDesk {
             if(small!=null) small.Dispose();
             header=art;
             small=icon;
+            bool switched=index>0 && next>0 && ((index>=102)!=(next>=102));
             index=next;
             AccessibleName="Battery Status "+(percent<0 ? "—" : percent+"%");
             Invalidate();
+            if(Motion!=null && Motion.Enabled && switched && IsHandleCreated && Visible) {
+                // A single short acknowledgement on a change of power source.
+                // The numeric charge and tray icon are updated immediately.
+                Motion.Start(this,320,delegate(double t) {
+                    Inset=t>=1?0:0.095*Math.Sin(t*Math.PI);
+                    Invalidate();
+                });
+            } else if(next==0 && Motion!=null) Motion.Finish(this);
         }
         protected override void OnPaint(PaintEventArgs e) {
             e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
             e.Graphics.PixelOffsetMode=PixelOffsetMode.Half;
-            e.Graphics.DrawImage(header??AppIcons.Header,ClientRectangle);
+            int pad=(int)Math.Round(Inset*Width);
+            e.Graphics.DrawImage(header??AppIcons.Header,Rectangle.Inflate(ClientRectangle,-pad,-pad));
         }
         protected override void Dispose(bool disposing) {
             if(disposing) {

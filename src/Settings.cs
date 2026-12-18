@@ -14,6 +14,7 @@ namespace DerrickBatteryDesk {
         public bool LearnModel = true;
         public bool ReserveReminder;
         public bool Frosted = true;
+        public bool Animations = true;
         public bool English;
         public bool BatteryChart;
         public int SystemMinutes = 5, BatteryMinutes = 5;

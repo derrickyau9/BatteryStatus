@@ -105,11 +105,14 @@ namespace DerrickBatteryDesk {
             tray.Icon = AppIcons.Tray; tray.Text = "Battery Status"; tray.ContextMenuStrip = menu; tray.Visible = !snapshotOnly && !testSource;
             tray.DoubleClick += delegate { OpenPanel(); };
             ApplyLanguage();
+            VisibleChanged+=delegate { SyncMotion(); };
+            Resize+=delegate { SyncMotion(); };
             timer.Interval = 15000;
             timer.Tick += delegate { Sample(); };
             Shown += delegate {
                 Program.Trace("shown visible=" + Visible);
                 Rehost(); Sample(); if(!displayOff && !suspended) timer.Start();
+                ReadMotionPreference();
                 Program.Trace("ready visible=" + Visible + " desktop=" + desktop + " bounds=" + Bounds);
                 BeginInvoke((Action)delegate { DesktopHost.Repaint(this); if(Program.Tracing) TraceControls(this,0); });
             };
@@ -172,6 +175,7 @@ namespace DerrickBatteryDesk {
         }
         void Rehost() {
             if (!IsHandleCreated) return;
+            motion.FinishAll();
             bool wasDesktop = desktop != IntPtr.Zero;
             if (desktop != IntPtr.Zero) DesktopHost.Detach(this); desktop = IntPtr.Zero;
             FormBorderStyle = preview ? FormBorderStyle.FixedSingle : FormBorderStyle.None;
@@ -329,6 +333,7 @@ namespace DerrickBatteryDesk {
             // Repeated on/dim reports must not erase an in-progress capacity window.
             if(displayOff == off) return;
             displayOff=off;
+            SyncMotion();
             ResetEnergy(); ResetCpu(); meter.Reset(); processes.Reset(); self.Reset(); UpdateUsage(); reading=null; lastReadTime=-1000;
             if(learning!=null) learning.Pause();
             if(off) { timer.Stop(); CancelComparison("熄屏中断了功耗对比。","Display turned off. Comparison canceled."); }
@@ -336,16 +341,19 @@ namespace DerrickBatteryDesk {
         }
         void SetSuspendState(bool value) {
             if(suspended == value) return;
-            suspended=value; ResetEnergy(); ResetCpu(); meter.Reset(); processes.Reset(); self.Reset(); UpdateUsage(); reading=null; lastReadTime=-1000;
+            suspended=value; SyncMotion(); ResetEnergy(); ResetCpu(); meter.Reset(); processes.Reset(); self.Reset(); UpdateUsage(); reading=null; lastReadTime=-1000;
             if(learning!=null) learning.Pause();
             if(value) { timer.Stop(); CancelComparison("休眠中断了功耗对比。","Sleep interrupted the comparison."); }
             else if(!displayOff) { if(!testSource) BatteryDevice.Reset(); timer.Start(); QueueSample(); }
         }
         protected override void WndProc(ref Message m) {
+            if(m.Msg==0x001a && motion!=null && !initializing && settings!=null && !Disposing)
+                ReadMotionPreference();
             if(systemEstimate!=null && (m.Msg==0x007e || (m.Msg==0x0219 && m.WParam.ToInt32()==7)))
                 systemEstimate.InvalidateAdapters();
             if (Program.Tracing) { int count; messageCounts.TryGetValue(m.Msg,out count); messageCounts[m.Msg]=count+1; }
             if(surface!=null && !initializing && (m.Msg==0x007e || (m.Msg==0x001a && (m.WParam.ToInt32()==20 || m.WParam.ToInt32()==67)) || m.Msg==0x031A)) {
+                motion.FinishAll();
                 surface.MarkDirty();
                 if(IsHandleCreated) BeginInvoke((Action)delegate { if(!IsDisposed) {FitScreen();DesktopHost.Place(this,desktop);UpdateGlass();} });
             }
@@ -388,6 +396,7 @@ namespace DerrickBatteryDesk {
             base.OnHandleDestroyed(e);
         }
         protected override void Dispose(bool disposing) {
+            if(disposing) motion.Dispose();
             if(disposing && packWindow!=null) { var window=packWindow; packWindow=null; window.Dispose(); }
             if (disposing && gpuPowerForm != null) { var window = gpuPowerForm; gpuPowerForm = null; window.Dispose(); }
             if (disposing) { self.Dispose(); ResetCpu(); if(learning!=null) learning.Dispose(); timer.Stop(); timer.Dispose(); tray.Visible = false; tray.Dispose(); if (notification != IntPtr.Zero) UnregisterPowerSettingNotification(notification); }

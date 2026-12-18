@@ -49,6 +49,10 @@ class Tests {
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             EnergyViewTests.PreviewLive();return 0;
         }
+        if(args.Length==1 && args[0]=="--preview-motion") {
+            Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+            MotionTests.Preview(); return 0;
+        }
         if (args.Length > 0 && args[0] == "--desktop-benchmark") {
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             using (var form = new MainForm(false, delegate { var s=PowerNative.Read(); s.Ac=0; s.Charging=0; s.Discharging=1; s.Rate=unchecked((uint)-12000); return s; }))
@@ -191,6 +195,7 @@ class Tests {
             }
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             PowerLifecycleTests.Run(Check);
+            MotionTests.Run(Check);
             using(var help=new GpuPowerForm(true)) {
                 Check(ContainsText(help,"Windows 图形设置") && ContainsText(help,"D3") &&
                     !ContainsText(help,"MSI Center"),"P16 help explains D3 and links to Windows graphics settings");
